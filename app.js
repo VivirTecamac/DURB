@@ -389,20 +389,21 @@ async function openGeoHelp(err, onlyManual) {
   if (!$("#dlgGeo").open) $("#dlgGeo").showModal();
 }
 function setupGeoHelp() {
-  $("#geoClose").onclick = () => $("#dlgGeo").close();
-  $("#geoRetry").onclick = () => {
+  const on = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
+  on("#geoClose", () => $("#dlgGeo").close());
+  on("#geoRetry", () => {
     navigator.geolocation?.getCurrentPosition((p) => { $("#dlgGeo").close(); toast("✔ Ubicación activada", "ok"); if (S.draft && $("#coordVal")) applyFix(p, "Con red"); if (T.on) { onFix(p); startWatch(); } else autoTrack(); },
       (er) => { toast(gpsError(er), "err"); openGeoHelp(er); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
-  };
-  $("#geoCopy").onclick = async () => { try { await navigator.clipboard.writeText(location.href); toast("Enlace copiado: pégalo en Chrome o Safari", "ok"); } catch { prompt("Copia este enlace:", location.href); } };
-  $("#geoManualOk").onclick = () => {
+  });
+  on("#geoCopy", async () => { try { await navigator.clipboard.writeText(location.href); toast("Enlace copiado: pégalo en Chrome o Safari", "ok"); } catch { prompt("Copia este enlace:", location.href); } });
+  on("#geoManualOk", () => {
     const m = $("#geoManualIn").value.match(/(-?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:\.\d+)?)/);
     if (!m || Math.abs(+m[1]) > 90 || Math.abs(+m[2]) > 180) return toast("Escribe la coordenada como: 19.720000, -98.970000", "err");
     S.draft.coords = `${(+m[1]).toFixed(6)},${(+m[2]).toFixed(6)}`; S.draft.acc = null;
     $("#coordVal").textContent = `${(+m[1]).toFixed(6)}, ${(+m[2]).toFixed(6)}`; $("#coordAcc").textContent = "Escrita manualmente"; $("#coordBox").classList.add("ok");
     $("#dlgGeo").close(); toast("Coordenada guardada", "ok");
-  };
-  $("#btnGeoHelp1").onclick = () => openGeoHelp(T.err);
+  });
+  on("#btnGeoHelp1", () => openGeoHelp(T.err));
   $("#btnGeoHelp2")?.addEventListener("click", () => openGeoHelp());
 }
 
@@ -845,6 +846,34 @@ function initSettings() {
 /* ------------------------------------------------------------------ */
 /*  Arranque                                                           */
 /* ------------------------------------------------------------------ */
+/* ---------- Recuperación si la app no puede iniciar (archivos mezclados en la caché del teléfono) ----------
+   NO borra registros ni fotos: solo limpia los archivos de la aplicación guardados en caché y recarga. */
+async function repairApp() {
+  try { (await navigator.serviceWorker?.getRegistrations?.() || []).forEach((r) => r.unregister()); } catch {}
+  try { (await caches.keys()).forEach((k) => caches.delete(k)); } catch {}
+  setTimeout(() => location.replace(location.pathname + "?r=" + Date.now()), 400);
+}
+function showRecovery(why) {
+  if (document.getElementById("recov")) return;
+  const d = document.createElement("div"); d.id = "recov";
+  d.style.cssText = "position:fixed;inset:0;z-index:99999;background:#fff;color:#202124;padding:24px;font-family:sans-serif;overflow:auto";
+  d.innerHTML = `<h2 style="margin:0 0 10px">La aplicación no pudo iniciar</h2>
+    <p>Pasa cuando el teléfono tiene poca señal y guarda versiones mezcladas de la app. <b>Tus registros y fotos NO se borran.</b></p>
+    <button id="recovBtn" style="width:100%;padding:16px;font-size:1.05rem;border:0;border-radius:12px;background:#6b1d2f;color:#fff;font-weight:bold">🔧 Reparar y abrir</button>
+    <p style="font-size:.75rem;color:#777;word-break:break-word">${String(why || "").replace(/[<>&]/g, "").slice(0, 200)}</p>`;
+  document.body.appendChild(d); document.getElementById("recovBtn").onclick = repairApp;
+}
+async function bootSafe() {
+  // Se registra primero el service worker: así el teléfono recibe la versión nueva aunque algo falle después
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").then((r) => r.update()).catch(() => {});
+  try { await boot(); }
+  catch (e) {
+    console.error(e);
+    let tried = false; try { tried = sessionStorage.getItem("pce_repaired") === "1"; sessionStorage.setItem("pce_repaired", "1"); } catch {}
+    if (!tried) repairApp(); else showRecovery(e?.message || e);   // 1ª vez: se repara solo; si persiste, se muestra el botón
+  }
+  setTimeout(() => { if (!document.querySelector("main section:not([hidden])")) showRecovery("Pantalla sin contenido"); }, 6000);
+}
 async function boot() {
   document.title = CONFIG.APP_NAME; $("#cfgDefault").textContent = `Recargar estructura desde ${CONFIG.DEFAULT_EXCEL || "el Excel por omisión"}`; $("#cfgDefault").hidden = !CONFIG.DEFAULT_EXCEL;
   $("#appName").textContent = CONFIG.APP_NAME; $("#appSub").textContent = CONFIG.APP_SUBTITLE;
@@ -865,6 +894,6 @@ async function boot() {
   $("#btnCancel").onclick = () => { if (!formDirty() || confirm("¿Descartar este registro? Se perderán los datos capturados.")) closeForm(); };
 
   if (!S.columns.length || !S.verifier) initSetup(); else { goHome(); autoTrack(); }
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
+  try { sessionStorage.removeItem("pce_repaired"); } catch {}
 }
-boot();
+bootSafe();

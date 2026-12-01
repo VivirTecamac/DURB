@@ -205,6 +205,20 @@ pre.log{background:#241a1d;color:#e9ddd6;font:.8rem/1.45 ui-monospace,Menlo,mono
 
 <div id="toast" class="toast" hidden></div>
 
+<script>
+// Vigilante: si en 8 s la pantalla sigue vacía (archivo dañado o mezclado), ofrece reparar sin borrar registros
+setTimeout(function () {
+  if (document.querySelector("main section:not([hidden])") || document.getElementById("recov")) return;
+  var d = document.createElement("div"); d.id = "recov"; d.style.cssText = "position:fixed;inset:0;z-index:99999;background:#fff;padding:24px;font-family:sans-serif";
+  d.innerHTML = '<h2>La aplicación no pudo iniciar</h2><p>Tus registros y fotos NO se borran.</p><button style="width:100%;padding:16px;font-size:1.05rem;border:0;border-radius:12px;background:#6b1d2f;color:#fff;font-weight:bold">🔧 Reparar y abrir</button>';
+  document.body.appendChild(d);
+  d.querySelector("button").onclick = async function () {
+    try { (await navigator.serviceWorker.getRegistrations()).forEach(function (r) { r.unregister(); }); } catch (e) {}
+    try { (await caches.keys()).forEach(function (k) { caches.delete(k); }); } catch (e) {}
+    setTimeout(function () { location.replace(location.pathname + "?r=" + Date.now()); }, 400);
+  };
+}, 8000);
+</script>
 <script src="config.js"></script>
 <script src="campos.js"></script>
 <script src="app.js"></script>
